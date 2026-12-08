@@ -164,6 +164,31 @@ body{
 
 
 
+
+.header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.header p{margin-bottom:0}
+.add-guide{border:1px solid #ffffffa0;background:#fff;color:#0057a8;font:inherit;font-weight:700;border-radius:12px;padding:13px 22px;cursor:pointer;white-space:nowrap}
+.add-guide:hover{background:#e8f5ff}
+.card{display:flex;flex-direction:column;align-items:flex-start;overflow-wrap:anywhere}
+.card .btn{margin-top:auto}
+.card p{margin-bottom:24px}
+.guide-status{margin:16px 40px 0;color:#526777;font-size:14px}
+.guide-status:empty{display:none}
+dialog{width:min(540px,calc(100% - 32px));max-height:90vh;border:0;border-radius:20px;padding:28px;color:#16324f;box-shadow:0 18px 70px #102f5040;overflow:auto}
+dialog::backdrop{background:#12243b80}
+dialog h2{margin:0 0 20px;color:#0057a8}
+.guide-form{display:grid;gap:15px}
+.guide-form label{font-size:14px;font-weight:700;display:grid;gap:7px}
+.guide-form input,.guide-form textarea{width:100%;padding:11px;border:1px solid #c8dbe8;border-radius:9px;font:inherit;color:#16324f}
+.guide-form textarea{resize:vertical}
+.guide-form small{font-weight:400;color:#526777;line-height:1.4}
+.guide-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.guide-actions button{margin:0;border:0;cursor:pointer;font:inherit;font-weight:700;padding:11px 18px;border-radius:10px}
+.guide-cancel{background:#e8f0f6;color:#16324f}
+.guide-actions button:disabled{opacity:.6;cursor:wait}
+.guide-error{color:#a82020;font-size:14px;margin:0}
+@media(max-width:600px){.header{padding:30px 20px}.header h1{font-size:27px}.container{padding:22px;grid-template-columns:1fr;gap:18px}.guide-status{margin:14px 22px 0}}
+
 </style>
 
 
@@ -175,7 +200,7 @@ body{
 
 
 
-<div class="header">
+<div class="header"><div>
 
 <h1>
 📘 SOS Website Guides
@@ -184,15 +209,15 @@ body{
 
 <p>
 Instructions and documentation for using Success On The Spectrum applications.
-</p>
-
-
+</p></div>
+<button class="add-guide" id="addGuide" type="button">+ Add Guide</button>
 </div>
+<div id="guideStatus" class="guide-status" role="status" aria-live="polite"></div>
 
 
 
 
-<div class="container">
+<div class="container" id="guideCards">
 
 
 
@@ -348,6 +373,68 @@ Success On The Spectrum Staff Tools
 </div>
 
 
+
+
+<dialog id="guideDialog" aria-labelledby="guideDialogTitle">
+  <h2 id="guideDialogTitle">Add Guide</h2>
+  <form id="guideForm" class="guide-form">
+    <label>Guide name<input id="guideName" maxlength="100" placeholder="Enter guide name" required></label>
+    <label>Short description<textarea id="guideDescription" maxlength="250" rows="3" placeholder="Enter a short description" required></textarea></label>
+    <label>Document<input id="guideFile" type="file" accept=".pdf,.doc,.docx" required><small>PDF or Word document · Maximum 3 MB</small></label>
+    <p id="guideError" class="guide-error" role="alert"></p>
+    <div class="guide-actions"><button class="guide-cancel" id="cancelGuide" type="button">Cancel</button><button class="btn" id="saveGuide" type="submit">Save Guide</button></div>
+  </form>
+</dialog>
+<script>
+(function(){
+  const cards=document.getElementById('guideCards'),status=document.getElementById('guideStatus');
+  const dialog=document.getElementById('guideDialog'),form=document.getElementById('guideForm');
+  const error=document.getElementById('guideError'),save=document.getElementById('saveGuide'),cancel=document.getElementById('cancelGuide');
+  const added=new Set();let busy=false;
+  function addCard(guide){
+    if(added.has(guide.id))return;
+    const card=document.createElement('div');card.className='card';card.dataset.guideId=guide.id;
+    const icon=document.createElement('div');icon.className='icon';icon.textContent=guide.extension==='pdf'?'📕':'📄';
+    const title=document.createElement('h2');title.textContent=guide.title;
+    const description=document.createElement('p');description.textContent=guide.description;
+    const link=document.createElement('a');link.className='btn';link.href='/api/guides?id='+encodeURIComponent(guide.id);link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open Guide';
+    card.append(icon,title,description,link);cards.append(card);added.add(guide.id);
+  }
+  async function load(){
+    try{
+      const response=await fetch('/api/guides',{cache:'no-store'});
+      if(!response.ok)throw Error('Could not load uploaded guides.');
+      const data=await response.json();data.guides.forEach(addCard);
+      status.textContent='';
+    }catch(e){status.textContent='Uploaded guides could not be loaded. Refresh the page to try again.';}
+  }
+  document.getElementById('addGuide').addEventListener('click',()=>{form.reset();error.textContent='';dialog.showModal();});
+  cancel.addEventListener('click',()=>{if(!busy)dialog.close();});
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  function base64File(file){
+    return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read the document.'));reader.readAsDataURL(file);});
+  }
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if(busy)return;
+    const title=document.getElementById('guideName').value.trim(),description=document.getElementById('guideDescription').value.trim(),file=document.getElementById('guideFile').files[0];
+    error.textContent='';
+    if(!title||!description||!file){error.textContent='Enter the name, description, and choose a document.';return;}
+    if(!/\.(pdf|doc|docx)$/i.test(file.name)){error.textContent='Choose a PDF or Word document.';return;}
+    if(file.size>3*1024*1024||!file.size){error.textContent='Choose a non-empty file no larger than 3 MB.';return;}
+    busy=true;save.disabled=true;cancel.disabled=true;save.textContent='Saving…';
+    try{
+      const data=await base64File(file);
+      const response=await fetch('/api/guides',{method:'POST',headers:{'Content-Type':'application/json','X-SOS-Guide-Upload':'1'},body:JSON.stringify({title,description,filename:file.name,data})});
+      if(response.status===413)throw Error('The document exceeds the upload limit.');
+      const result=await response.json();
+      if(!response.ok||!result.guide)throw Error(result.error||'Could not save guide.');
+      addCard(result.guide);dialog.close();form.reset();status.textContent='Guide added successfully.';
+    }catch(e){error.textContent=e.message||'Could not save guide.';}
+    finally{busy=false;save.disabled=false;cancel.disabled=false;save.textContent='Save Guide';}
+  });
+  load();
+})();
+</script>
 
 </body>
 
